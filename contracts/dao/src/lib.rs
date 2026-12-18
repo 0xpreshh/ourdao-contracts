@@ -508,7 +508,9 @@ impl OurDao {
         docs::attach_document(&env, caller, kind, proposal_id, content_hash)
     }
 
-    /// Returns the content hash attached to a proposal, or `None` if absent.
+    /// Returns the stored content hash for `(kind, proposal_id)`, or `None` if
+    /// no hash is stored. Does not check whether the proposal exists; use the
+    /// relevant proposal view separately when that distinction is needed.
     /// Read-only.
     pub fn get_document(
         env: Env,

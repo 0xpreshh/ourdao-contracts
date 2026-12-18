@@ -63,7 +63,7 @@ This repository is one of three that make up OurDAO:
 
 ### Uninitialized contracts
 
-Every view that reads DAO configuration or the registry (`get_token`, `get_admins`, `is_admin`, `get_loan_policy`, `get_consensus_threshold`, `get_treasury_balance`, `calculate_loan_terms`, `calculate_exit_share`, `resolve_name`, `name_of`, `get_document`) returns `Error::NotInitialized` before `initialize` has run, instead of trapping or returning an ambiguous `None`. Call `is_initialized()` first to probe an unknown address. Per-record lookups such as `get_member` and `get_loan` still return `None` for a missing record.
+Every view that reads DAO configuration or the registry (`get_token`, `get_admins`, `is_admin`, `get_loan_policy`, `get_consensus_threshold`, `get_treasury_balance`, `calculate_loan_terms`, `calculate_exit_share`, `resolve_name`, `name_of`) returns `Error::NotInitialized` before `initialize` has run, instead of trapping or returning an ambiguous `None`. Call `is_initialized()` first to probe an unknown address. Per-record lookups such as `get_member` and `get_loan` still return `None` for a missing record. `get_document` also returns `Error::NotInitialized` before initialization; after initialization it returns the stored hash for a `(kind, proposal_id)` pair without checking proposal existence. `None` means no hash is stored, not necessarily that the proposal exists without a document. This intentional behavior preserves sparse document records restored by `seed_docs`; clients that need to distinguish proposal existence must use the corresponding proposal view.
 
 ## Additional feature modules
 

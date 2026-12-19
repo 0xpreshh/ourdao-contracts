@@ -234,6 +234,14 @@ The generated source of truth for the full interface (every argument, return typ
 | `lock_seeding` |
 | `is_seeding_locked` |
 
+### Maintenance
+
+| Method | Auth | What it does |
+|---|---|---|
+| `bump_dao_ttl` | Permissionless: no arguments, anyone may call | Extends the contract's instance-storage TTL so instance data (config, admins, counters) stays live between periods of other activity, and emits [`TtlBumped`](#event-catalog). Like the [keeper calls](#architecture--design-decisions) `mark_loan_defaulted` and `expire_loan_proposal`, the caller only pays the fee and cannot change anything else. |
+
+State migration onto a fresh deployment uses the `seed_*` entrypoints and `lock_seeding` above; see [`docs/MIGRATION.md`](./docs/MIGRATION.md#seed-entrypoints).
+
 ## Event catalog
 
 Each published topic and its event payload are listed below. `ourdao-backend` indexes these events because Soroban does not keep queryable history.
@@ -517,7 +525,6 @@ Found a vulnerability? See [SECURITY.md](./SECURITY.md) for scope and how to rep
 ## Roadmap
 
 - External security audit before any mainnet consideration.
-- Implement the `seed_state` migration entrypoint designed in [`docs/MIGRATION.md`](./docs/MIGRATION.md) (the doc itself is done; the contract-side entrypoint is a follow-up).
 - Deeper integration testing against `ourdao-backend`'s indexer (event schema drift detection).
   The [`Integration Test`](./.github/workflows/integration.yml) workflow is a placeholder for this
   and is **disabled** (it runs only when triggered by hand, never on push or PR) until the scripts it

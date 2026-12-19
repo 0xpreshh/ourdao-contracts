@@ -2,7 +2,7 @@
 
 OurDAO is deliberately immutable once deployed (see [Known limitations](../README.md#known-limitations)) — there is no upgrade path, and there never will be one. That's a trust-minimization choice, not an oversight. But it leaves one real question unanswered until now: **if a bug is found in a deployed OurDAO, what exactly do the members do?**
 
-This document is that procedure. It is a design and process document — it changes no contract code. The one piece of contract surface it assumes, a `seed_state` entrypoint on the *new* contract, is specified precisely enough to implement but is **not implemented here**; that's deliberately a separate, follow-up issue, same as any other new entrypoint.
+This document is that procedure. The contract surface it relies on on the *new* contract is shipped: six admin-only `seed_*` entrypoints (`seed_members`, `seed_stakes`, `seed_pending_yield`, `seed_loans`, `seed_names`, `seed_docs`), closed for good by `lock_seeding`, with `is_seeding_locked` to check. See [Seed entrypoints](#seed-entrypoints).
 
 There is no way around the core trust tradeoff this creates: **whoever runs a migration is trusted to seed the new contract truthfully.** Nothing on-chain proves the seeded state matches the old contract's real history. What makes that checkable after the fact is (a) `ourdao-backend`'s append-only event log, which every member can independently replay, and (b) the old contract's own views, which stay live and publicly readable for the entire migration window. A migration is legitimate to the extent members can — and did — check it against those two things themselves, not because the procedure was followed.
 
@@ -12,7 +12,7 @@ There is no way around the core trust tradeoff this creates: **whoever runs a mi
 - [Procedure](#procedure)
 - [Edge cases: mid-migration loans and proposals](#edge-cases-mid-migration-loans-and-proposals)
 - [TTL / state-archival risk](#ttl--state-archival-risk)
-- [The `seed_state` entrypoint (design only)](#the-seed_state-entrypoint-design-only)
+- [Seed entrypoints](#seed-entrypoints)
 - [Trust assumption](#trust-assumption)
 
 ## State inventory
@@ -47,9 +47,9 @@ One structural note that falls out of this table: **names can only be read per n
 4. **Settle active loans.** Pausing does *not* block `repay_loan`, `repay_loan_partial`, or the permissionless `mark_loan_defaulted`. Give borrowers a defined settlement window (e.g. matching the existing `default_grace_period`) to repay in full or in part; any loan still active and overdue at the end of the window gets called via `mark_loan_defaulted` before state is re-read for the final time. This is the recommended path over carrying a still-active loan's `due_time`/`status` across into the new deployment, which would otherwise force the new contract to reproduce default-timing continuity for state it didn't originate. See [edge cases](#edge-cases-mid-migration-loans-and-proposals) for the fallback if a clean settlement window isn't acceptable.
 5. **Resolve in-flight proposals.** Recommended: let them lapse (loan proposals auto-expire via `expire_loan_proposal`; treasury proposals auto-expire via `expire_treasury_proposal` once `VOTING_PERIOD` has elapsed — call it on each outstanding proposal id after the voting period passes). Do not carry partial vote tallies into the new contract. See [edge cases](#edge-cases-mid-migration-loans-and-proposals).
 6. **Deploy the new contract** and `initialize()` it normally (admins, threshold, membership fee, token, policy — from the values read in step 3).
-7. **Seed the new contract's state** via the (not-yet-implemented, see below) `seed_state` entrypoint(s), from the data captured in step 3.
+7. **Seed the new contract's state** with the [`seed_*` entrypoints](#seed-entrypoints), from the data captured in step 3. Seed members before their loans; the other calls can run in any order and can be split into chunks.
 8. **Independent verification window.** Before normal operation resumes, publish the full seeded dataset (or its hashes) so members can diff it against their own replay of the event log and their own last-known balances. This is the only real check on the trust assumption below — don't skip it or rush it.
-9. **Lock seeding** on the new contract (see [below](#the-seed_state-entrypoint-design-only)) and resume normal operation. Publicly retire the old contract's frontend/indexing so members aren't misled into interacting with a decommissioned deployment; the old contract itself cannot be "shut off" beyond `pause()`, so its `pause()` state stays permanent.
+9. **Lock seeding** on the new contract with `lock_seeding` (see [below](#seed-entrypoints)), confirm `is_seeding_locked()` returns `true`, and resume normal operation. Publicly retire the old contract's frontend/indexing so members aren't misled into interacting with a decommissioned deployment; the old contract itself cannot be "shut off" beyond `pause()`, so its `pause()` state stays permanent.
 
 ### Version Reporting Post-Seeding / Pre-Lock (#532)
 Immediately post-seeding and prior to `lock_seeding`, `get_dao_summary().version` and `get_version()` always report the *new deployment's* own `CARGO_PKG_VERSION` from its build binary, with no reference to the prior contract's version. This is the intended behavior: the newly deployed contract identifies itself by its own codebase version rather than masquerading as the deprecated deployment. Any future need for migration lineage tracking (e.g. recording the predecessor contract's address or prior migration hash) would require an explicit lineage field in storage and ABI, tracked as a separate follow-up task.
@@ -74,9 +74,9 @@ This matters specifically for step 3 above: if the migration is triggered by a b
 - If any entries are already archived when the migration starts, they need an explicit restore (`stellar contract restore` or equivalent) before they're readable again — budget for this as a real possibility, not an edge case, for any DAO that's been live for several months with low-activity members.
 - Instance-storage values (admin set, threshold, policy, token, and per-asset yield accumulators) bump on a shorter 30-day cycle but are touched by nearly every call, so in practice they're at far lower risk than a specific inactive member's persistent entries.
 
-## The `seed_state` entrypoint (design only)
+## Seed entrypoints
 
-Not implemented here — this is a specification for a follow-up issue, on the **new** contract only (the old, already-deployed contract's ABI cannot change).
+These exist on the **new** contract only (the old, already-deployed contract's ABI cannot change). They are implemented in [`contracts/dao/src/migration.rs`](../contracts/dao/src/migration.rs) and exposed in `lib.rs`.
 
 **Shape.** Chunked rather than a single call: a live DAO's member/loan/proposal counts can exceed what fits in one transaction's resource limits, so seeding needs to be splittable across multiple calls. Chunks of the same kind have no ordering requirement between them (each entry keyed by its own address/id, so a partial batch is safe to retry or reorder); the one cross-kind ordering rule is that a loan's borrower is seeded before the loan (see **Member/loan consistency** below):
 
@@ -88,8 +88,12 @@ fn seed_loans(env: Env, caller: Address, loans: Vec<Loan>) -> Result<(), Error>
 fn seed_names(env: Env, caller: Address, names: Vec<SeedNameEntry>) -> Result<(), Error>
 fn seed_docs(env: Env, caller: Address, docs: Vec<SeedDocEntry>) -> Result<(), Error>
 fn lock_seeding(env: Env, caller: Address) -> Result<(), Error>
+fn is_seeding_locked(env: Env) -> bool
 ```
 
+`SeedStakeEntry` and `SeedYieldEntry` are `{ address, amount }`, `SeedNameEntry` is `{ name, owner }`, and `SeedDocEntry` is `{ kind, proposal_id, content_hash }` (see `types.rs`).
+
+**Pending yield seeding, specifically.** The pull-based accumulator (`YieldAccumulator(asset)` + per-member/per-asset `MemberYieldSnapshot(member, asset)`, see `loans::distribute_interest`) makes "set this member's pending yield to X" not a direct field write. `seed_pending_yield` sets the member's base-token snapshot to `accumulator - X`, using the accumulator's value at the time of the call. The pending-yield view computes `(accumulator - snapshot).max(0)`, so right after seeding it returns exactly `X`, and interest paid later accrues on top as usual. This holds even if interest was already distributed on the new contract before seeding, so the accumulator does not need to be 0 (#722). Negative amounts seed 0. `SeedYieldEntry` currently represents base-token yield; there is no historical non-base yield to migrate because the prior implementation did not accrue non-base interest.
 **Stake seeding, specifically (#609).** `SeedStakeEntry` includes both the stake `amount` and the `last_stake` timestamp. The timestamp must be read from the old deployment's `staked` events (specifically, the timestamp of the most recent `staked` event per member), not from any direct view which does not exist. This timestamp is written to the new contract's `StakeTime` storage to enforce the normal cooldown period on subsequent `unstake` calls, preventing migrated members from unstaking with zero cooldown.
 
 **Pending yield seeding, specifically.** The pull-based accumulator (`YieldAccumulator(asset)` + per-member/per-asset `MemberYieldSnapshot(member, asset)`, see `loans::distribute_interest`) makes "set this member's pending yield to X" not a direct field write. For legacy base-token yield, leave the base-token accumulator at its natural starting value (0), and set the member's base-token snapshot to `-X`. The base-token pending-yield view computes `(accumulator - snapshot).max(0)`, so `(0 - (-X)).max(0) == X`. `SeedYieldEntry` currently represents base-token yield; there is no historical non-base yield to migrate because the prior implementation did not accrue non-base interest.
@@ -105,6 +109,6 @@ fn lock_seeding(env: Env, caller: Address) -> Result<(), Error>
 
 ## Trust assumption
 
-Say this plainly, because burying it is how it stops being checked: **admins seeding a migrated contract are trusted to seed it truthfully.** The contract has no way to verify that a seeded `Member` record, loan, or stake actually matches what the old contract held — `seed_state` accepts whatever the caller passes. Nothing about the design in this document changes that; it can't, because verifying arbitrary historical state on-chain against a contract that's being decommissioned isn't a problem Soroban gives us primitives for.
+Say this plainly, because burying it is how it stops being checked: **admins seeding a migrated contract are trusted to seed it truthfully.** The contract has no way to verify that a seeded `Member` record, loan, or stake actually matches what the old contract held — the `seed_*` entrypoints accept whatever the caller passes. Nothing about the design in this document changes that; it can't, because verifying arbitrary historical state on-chain against a contract that's being decommissioned isn't a problem Soroban gives us primitives for.
 
 What makes a migration accountable, then, isn't the contract — it's procedure step 8. The seeded dataset (or a hash of it, with the raw data published off-chain) has to be checkable by any member against `ourdao-backend`'s event log and against their own last interaction with the old contract, *before* `lock_seeding` closes the window. A migration nobody checked is a migration that was trusted on faith, regardless of how carefully this document was followed.

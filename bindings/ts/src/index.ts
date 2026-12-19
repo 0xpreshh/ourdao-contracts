@@ -1011,8 +1011,10 @@ export interface Client {
 
   /**
    * Construct and simulate a seed_pending_yield transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
-   * Seeds historical pending-yield accumulators. Admin-only before
-   * `lock_seeding`; returns `SeedingLocked` after migration closes.
+   * Seeds historical pending base-token yield. Admin-only before
+   * `lock_seeding`; returns `SeedingLocked` after migration closes. Each
+   * member's pending yield equals the seeded amount right after the call,
+   * even if interest was already distributed on this contract (#722).
    */
   seed_pending_yield: ({caller, yields}: {caller: string, yields: Array<SeedYieldEntry>}, options?: MethodOptions) => Promise<AssembledTransaction<Result<void>>>
 
@@ -1438,7 +1440,7 @@ export class Client extends ContractClient {
         "AAAAAAAAAC1SZXR1cm5zIHRoZSBjdXJyZW50IG51bWJlciBvZiBhY3RpdmUgbWVtYmVycy4AAAAAAAASZ2V0X2FjdGl2ZV9tZW1iZXJzAAAAAAAAAAAAAQAAAAQ=",
         "AAAAAAAAAIJSZXR1cm5zIGEgbG9hbidzIGV4dGVuc2lvbiByZXF1ZXN0LCBvciBgTm9uZWAgaWYgaXQgaGFzIG5vbmUuIEEgcmVxdWVzdAp3aG9zZSB2b3RlIHJhbiBvdXQgd2hpbGUgcGVuZGluZyBpcyByZXBvcnRlZCBhcyBgRXhwaXJlZGAuAAAAAAASZ2V0X2xvYW5fZXh0ZW5zaW9uAAAAAAABAAAAAAAAAAdsb2FuX2lkAAAAAAQAAAABAAAD6AAAB9AAAAANTG9hbkV4dGVuc2lvbgAAAA==",
         "AAAAAAAAALBSZXBheXMgdXAgdG8gYGFtb3VudGAgb2YgYSBsb2FuJ3Mgb3V0c3RhbmRpbmcgYmFsYW5jZS4gU2VlCmBsb2Fuczo6cmVwYXlfbG9hbl9wYXJ0aWFsYCBmb3IgdGhlIGludGVyZXN0L3ByaW5jaXBhbCBzcGxpdCBhbmQgd2h5CnRoaXMgaXMgYSBzZXBhcmF0ZSBlbnRyeXBvaW50IGZyb20gYHJlcGF5X2xvYW5gLgAAABJyZXBheV9sb2FuX3BhcnRpYWwAAAAAAAMAAAAAAAAACGJvcnJvd2VyAAAAEwAAAAAAAAAHbG9hbl9pZAAAAAAEAAAAAAAAAAZhbW91bnQAAAAAAAsAAAABAAAD6QAAAAIAAAAD",
-        "AAAAAAAAAH5TZWVkcyBoaXN0b3JpY2FsIHBlbmRpbmcteWllbGQgYWNjdW11bGF0b3JzLiBBZG1pbi1vbmx5IGJlZm9yZQpgbG9ja19zZWVkaW5nYDsgcmV0dXJucyBgU2VlZGluZ0xvY2tlZGAgYWZ0ZXIgbWlncmF0aW9uIGNsb3Nlcy4AAAAAABJzZWVkX3BlbmRpbmdfeWllbGQAAAAAAAIAAAAAAAAABmNhbGxlcgAAAAAAEwAAAAAAAAAGeWllbGRzAAAAAAPqAAAH0AAAAA5TZWVkWWllbGRFbnRyeQAAAAAAAQAAA+kAAAACAAAAAw==",
+        "AAAAAAAAAQlTZWVkcyBoaXN0b3JpY2FsIHBlbmRpbmcgYmFzZS10b2tlbiB5aWVsZC4gQWRtaW4tb25seSBiZWZvcmUKYGxvY2tfc2VlZGluZ2A7IHJldHVybnMgYFNlZWRpbmdMb2NrZWRgIGFmdGVyIG1pZ3JhdGlvbiBjbG9zZXMuIEVhY2gKbWVtYmVyJ3MgcGVuZGluZyB5aWVsZCBlcXVhbHMgdGhlIHNlZWRlZCBhbW91bnQgcmlnaHQgYWZ0ZXIgdGhlIGNhbGwsCmV2ZW4gaWYgaW50ZXJlc3Qgd2FzIGFscmVhZHkgZGlzdHJpYnV0ZWQgb24gdGhpcyBjb250cmFjdCAoIzcyMikuAAAAAAAAEnNlZWRfcGVuZGluZ195aWVsZAAAAAAAAgAAAAAAAAAGY2FsbGVyAAAAAAATAAAAAAAAAAZ5aWVsZHMAAAAAA+oAAAfQAAAADlNlZWRZaWVsZEVudHJ5AAAAAAABAAAD6QAAAAIAAAAD",
         "AAAAAAAAADtNYXhpbXVtIGFkZGl0aW9uYWwgdm90ZXMgYSBtZW1iZXIgY2FuIGVhcm4gdGhyb3VnaCBzdGFraW5nLgAAAAATZ2V0X21heF9zdGFrZV9ib251cwAAAAAAAAAAAQAAAAs=",
         "AAAAAAAAAL5SZXR1cm5zIGV2ZXJ5dGhpbmcgYWJvdXQgYG1lbWJlcmAgaW4gb25lIGNhbGw6IHRoZWlyIHJlY29yZCwgc3Rha2UsCnVuY2xhaW1lZCB5aWVsZCwgbG9hbiB0cmFjayByZWNvcmQsIHJlZ2lzdGVyZWQgbmFtZSBhbmQgZGVsZWdhdGUuClJldHVybnMgYE5vdE1lbWJlcmAgaWYgdGhlIGFkZHJlc3MgaGFzIG5ldmVyIHJlZ2lzdGVyZWQuAAAAAAATZ2V0X21lbWJlcl9vdmVydmlldwAAAAABAAAAAAAAAAZtZW1iZXIAAAAAABMAAAABAAAD6QAAB9AAAAAOTWVtYmVyT3ZlcnZpZXcAAAAAAAM=",
         "AAAAAAAAAFhNYXJrcyBhbiBvdmVyZHVlIGxvYW4gYXMgZGVmYXVsdGVkLiBQZXJtaXNzaW9ubGVzcyDigJQgc2VlIGBsb2Fuczo6bWFya19sb2FuX2RlZmF1bHRlZGAuAAAAE21hcmtfbG9hbl9kZWZhdWx0ZWQAAAAAAQAAAAAAAAAHbG9hbl9pZAAAAAAEAAAAAQAAA+kAAAACAAAAAw==",

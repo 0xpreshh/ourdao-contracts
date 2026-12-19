@@ -932,8 +932,10 @@ impl OurDao {
         migration::seed_stakes(&env, caller, stakes)
     }
 
-    /// Seeds historical pending-yield accumulators. Admin-only before
-    /// `lock_seeding`; returns `SeedingLocked` after migration closes.
+    /// Seeds historical pending base-token yield. Admin-only before
+    /// `lock_seeding`; returns `SeedingLocked` after migration closes. Each
+    /// member's pending yield equals the seeded amount right after the call,
+    /// even if interest was already distributed on this contract (#722).
     pub fn seed_pending_yield(
         env: Env,
         caller: Address,

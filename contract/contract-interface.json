@@ -1380,7 +1380,7 @@
   },
   {
     "function_v0": {
-      "doc": "Seeds historical pending-yield accumulators. Admin-only before\\n`lock_seeding`; returns `SeedingLocked` after migration closes.",
+      "doc": "Seeds historical pending base-token yield. Admin-only before\\n`lock_seeding`; returns `SeedingLocked` after migration closes. Each\\nmember's pending yield equals the seeded amount right after the call,\\neven if interest was already distributed on this contract (#722).",
       "name": "seed_pending_yield",
       "inputs": [
         {

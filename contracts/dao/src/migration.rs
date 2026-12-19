@@ -117,9 +117,12 @@ pub fn seed_stakes(
     Ok(())
 }
 
-/// Seeds pending yield. Per `docs/MIGRATION.md`: leaves the accumulator at 0
-/// and stores `-amount` as the member's yield snapshot, so the formula
-/// `(accumulator - snapshot).max(0)` reconstructs the correct pending yield.
+/// Seeds pending base-token yield. Stores `accumulator - amount` as the
+/// member's yield snapshot, so `get_pending_yield`'s formula
+/// `(accumulator - snapshot).max(0)` returns exactly `amount` right after
+/// seeding, whatever the accumulator holds. Interest paid on the new
+/// contract before seeding (a nonzero accumulator) therefore neither adds to
+/// nor erases the seeded amount (#722). Negative amounts seed 0.
 pub fn seed_pending_yield(
     env: &Env,
     caller: soroban_sdk::Address,
@@ -130,8 +133,12 @@ pub fn seed_pending_yield(
     storage::extend_instance(env);
 
     let base_asset = storage::get_token(env)?;
+    let accumulator = storage::get_yield_accumulator(env, &base_asset);
     for entry in yields.iter() {
-        storage::set_yield_snapshot(env, &entry.address, &base_asset, -entry.amount.max(0));
+        let snapshot = accumulator
+            .checked_sub(entry.amount.max(0))
+            .ok_or(Error::ArithmeticOverflow)?;
+        storage::set_yield_snapshot(env, &entry.address, &base_asset, snapshot);
     }
 
     Ok(())

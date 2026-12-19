@@ -1785,3 +1785,55 @@ fn treasury_withdrawal_rejects_contract_address_as_destination() {
     assert_eq!(prop.destination, dest);
     assert_eq!(prop.status, ProposalStatus::Pending);
 }
+
+// ==================== issue #717: loan terms preview in an asset ====================
+
+#[test]
+fn calculate_loan_terms_in_asset_matches_request_loan_in_asset() {
+    let s = setup(3);
+    let borrower = s.members.get(0).unwrap();
+    let asset = whitelist_second_asset(&s, 10_000);
+
+    let preview = s
+        .client
+        .calculate_loan_terms_in_asset(&4_000, &asset.address);
+    // Priced against the second asset's treasury, not the base token's.
+    assert_ne!(preview, s.client.calculate_loan_terms(&4_000));
+    assert_eq!(
+        preview.max_loan,
+        s.client
+            .calculate_loan_terms_in_asset(&1, &asset.address)
+            .max_loan
+    );
+
+    let pid = s
+        .client
+        .request_loan_in_asset(&borrower, &4_000, &asset.address, &None);
+    let proposal = s.client.get_loan_proposal(&pid).unwrap();
+    assert_eq!(proposal.interest_rate, preview.interest_rate);
+    assert_eq!(proposal.total_repayment, preview.total_repayment);
+    assert_eq!(proposal.duration, preview.duration);
+}
+
+#[test]
+fn calculate_loan_terms_in_base_asset_equals_calculate_loan_terms() {
+    let s = setup(3);
+    for amount in [0, 1, 500, 1_000, 2_999, 3_000, 10_000] {
+        assert_eq!(
+            s.client
+                .calculate_loan_terms_in_asset(&amount, &s.token.address),
+            s.client.calculate_loan_terms(&amount)
+        );
+    }
+}
+
+#[test]
+fn calculate_loan_terms_in_asset_rejects_non_whitelisted_asset() {
+    let s = setup(1);
+    let issuer = Address::generate(&s.env);
+    let unlisted = s.env.register_stellar_asset_contract_v2(issuer).address();
+    assert_eq!(
+        s.client.try_calculate_loan_terms_in_asset(&100, &unlisted),
+        Err(Ok(Error::TokenNotWhitelisted))
+    );
+}

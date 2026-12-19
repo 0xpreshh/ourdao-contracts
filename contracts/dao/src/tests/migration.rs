@@ -269,6 +269,67 @@ fn seed_stakes_yield_and_docs_restore_state_until_locked() {
     assert!(s.client.is_seeding_locked());
 }
 
+// ==================== issue #720: negative seeded stakes ====================
+
+fn total_staked(s: &Setup) -> i128 {
+    s.env.as_contract(&s.client.address, || {
+        crate::storage::get_total_staked(&s.env)
+    })
+}
+
+#[test]
+fn seed_stakes_rejects_negative_amount_and_writes_nothing() {
+    let s = setup(1);
+    let member = Address::generate(&s.env);
+    let other = Address::generate(&s.env);
+    let total_before = total_staked(&s);
+
+    let mut stakes = Vec::new(&s.env);
+    stakes.push_back(SeedStakeEntry {
+        address: other.clone(),
+        amount: 700,
+    });
+    stakes.push_back(SeedStakeEntry {
+        address: member.clone(),
+        amount: -500,
+    });
+    assert_eq!(
+        s.client.try_seed_stakes(&s.admin, &stakes),
+        Err(Ok(Error::InvalidAmount))
+    );
+    assert_eq!(s.client.get_stake(&member), 0);
+    assert_eq!(s.client.get_stake(&other), 0);
+    assert_eq!(total_staked(&s), total_before);
+}
+
+#[test]
+fn seed_stakes_keeps_total_equal_to_sum_of_stakes_on_reseed() {
+    let s = setup(1);
+    let a = Address::generate(&s.env);
+    let b = Address::generate(&s.env);
+    let total_before = total_staked(&s);
+
+    let mut first = Vec::new(&s.env);
+    first.push_back(SeedStakeEntry {
+        address: a.clone(),
+        amount: 400,
+    });
+    first.push_back(SeedStakeEntry {
+        address: b.clone(),
+        amount: 0,
+    });
+    s.client.seed_stakes(&s.admin, &first);
+
+    let mut fix = Vec::new(&s.env);
+    fix.push_back(SeedStakeEntry {
+        address: a.clone(),
+        amount: 150,
+    });
+    s.client.seed_stakes(&s.admin, &fix);
+
+    assert_eq!(s.client.get_stake(&a), 150);
+    assert_eq!(s.client.get_stake(&b), 0);
+    assert_eq!(total_staked(&s), total_before + 150);
 #[test]
 fn seed_stakes_includes_last_stake_timestamp_for_cooldown_enforcement() {
     let s = setup(1);

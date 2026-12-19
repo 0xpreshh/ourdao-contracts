@@ -86,6 +86,9 @@ pub(crate) enum DataKey {
     /// `ActiveMember` (#353). Kept in sync by register / exit / default.
     ActiveContributions,
     Delegation(Address),
+    /// List of members delegating to this address. Maintained on delegate_vote
+    /// and join/exit/default changes to avoid O(n) scans in voting_weight (#460).
+    Delegators(Address),
     // ---- multi-token treasury (#236) ----
     /// Present (and `true`) while an extra asset is whitelisted. The base
     /// token is implicitly whitelisted and never stored here.
@@ -488,6 +491,19 @@ pub fn set_stake(env: &Env, addr: &Address, amount: i128) {
     extend_persistent(env, &key);
 }
 
+pub fn get_stake_time(env: &Env, addr: &Address) -> u64 {
+    env.storage()
+        .persistent()
+        .get(&DataKey::StakeTime(addr.clone()))
+        .unwrap_or(0)
+}
+
+pub fn set_stake_time(env: &Env, addr: &Address, timestamp: u64) {
+    let key = DataKey::StakeTime(addr.clone());
+    env.storage().persistent().set(&key, &timestamp);
+    extend_persistent(env, &key);
+}
+
 // ---------- pull-based yield accrual ----------
 
 pub fn get_yield_accumulator(env: &Env, asset: &Address) -> i128 {
@@ -671,6 +687,36 @@ pub fn set_delegation(env: &Env, member: &Address, delegatee: &Address) {
     let key = DataKey::Delegation(member.clone());
     env.storage().persistent().set(&key, delegatee);
     extend_persistent(env, &key);
+}
+
+pub fn get_delegators(env: &Env, delegatee: &Address) -> Vec<Address> {
+    let key = DataKey::Delegators(delegatee.clone());
+    env.storage()
+        .persistent()
+        .get(&key)
+        .unwrap_or_else(|| Vec::new(env))
+}
+
+pub fn set_delegators(env: &Env, delegatee: &Address, delegators: &Vec<Address>) {
+    let key = DataKey::Delegators(delegatee.clone());
+    env.storage().persistent().set(&key, delegators);
+    extend_persistent(env, &key);
+}
+
+pub fn add_delegator(env: &Env, delegatee: &Address, delegator: &Address) {
+    let mut delegators = get_delegators(env, delegatee);
+    if !delegators.contains(delegator) {
+        delegators.push_back(delegator.clone());
+        set_delegators(env, delegatee, &delegators);
+    }
+}
+
+pub fn remove_delegator(env: &Env, delegatee: &Address, delegator: &Address) {
+    let mut delegators = get_delegators(env, delegatee);
+    if let Some(pos) = delegators.iter().position(|d| d == delegator) {
+        delegators.remove(pos);
+        set_delegators(env, delegatee, &delegators);
+    }
 }
 
 // ---------- multi-token treasury (#236) ----------

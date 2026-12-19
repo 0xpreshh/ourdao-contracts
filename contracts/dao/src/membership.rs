@@ -147,6 +147,11 @@ pub fn exit_dao(env: &Env, member: Address) -> Result<(), Error> {
             .publish((crate::events::NAME_REL,), (name, member.clone()));
     }
 
+    // Remove the exiting member from their delegatee's delegators list (#460)
+    if let Some(delegatee) = storage::get_delegation(env, &member) {
+        storage::remove_delegator(env, &delegatee, &member);
+    }
+
     record.status = MemberStatus::Inactive;
     record.share_balance = 0;
     // `share` was computed above against the total that still included this
@@ -332,6 +337,12 @@ pub fn delegate_vote(env: &Env, delegator: Address, delegatee: Address) -> Resul
         return Err(Error::InvalidDelegation);
     }
 
+    // Update reverse-delegation index: remove delegator from old delegatee, add to new (#460)
+    if let Some(old_delegatee) = storage::get_delegation(env, &delegator) {
+        storage::remove_delegator(env, &old_delegatee, &delegator);
+    }
+    storage::add_delegator(env, &delegatee, &delegator);
+    
     storage::set_delegation(env, &delegator, &delegatee);
     env.events()
         .publish((crate::events::DELEGATE,), (delegator, delegatee));

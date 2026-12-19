@@ -220,6 +220,7 @@ The generated source of truth for the full interface (every argument, return typ
 | `get_delegate` |
 | `has_voted` |
 | `calculate_loan_terms` |
+| `calculate_loan_terms_in_asset` |
 | `calculate_exit_share` |
 | `list_members` |
 | `list_treasury_proposals` |

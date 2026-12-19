@@ -267,3 +267,71 @@ fn seed_stakes_yield_and_docs_restore_state_until_locked() {
     s.client.lock_seeding(&s.admin);
     assert!(s.client.is_seeding_locked());
 }
+
+// ==================== issue #722: seeding yield after interest accrued ====================
+
+/// Requests, approves and repays a loan so real interest moves the base-token
+/// yield accumulator away from 0. Returns the per-member interest.
+fn accrue_real_interest(s: &Setup) -> i128 {
+    let borrower = s.members.get(0).unwrap();
+    let pid = s.client.request_loan(&borrower, &1_000, &None);
+    advance(&s.env, EDITING + 1);
+    s.client
+        .vote_on_loan_proposal(&s.members.get(1).unwrap(), &pid, &true);
+    s.client
+        .vote_on_loan_proposal(&s.members.get(2).unwrap(), &pid, &true);
+    let loan = s.client.get_loan(&pid).unwrap();
+    s.client.repay_loan(&borrower, &loan.id);
+    let per_member = (loan.total_repayment - loan.principal) / 3;
+    assert!(per_member > 0);
+    per_member
+}
+
+#[test]
+fn seed_pending_yield_is_exact_after_interest_moved_the_accumulator() {
+    let s = setup(3);
+    let per_member = accrue_real_interest(&s);
+    let v1 = s.members.get(1).unwrap();
+    let v2 = s.members.get(2).unwrap();
+    assert_eq!(s.client.get_pending_yield(&v1), per_member);
+
+    let yields = Vec::from_array(
+        &s.env,
+        [
+            SeedYieldEntry {
+                address: v1.clone(),
+                amount: 40,
+            },
+            SeedYieldEntry {
+                address: v2.clone(),
+                amount: 0,
+            },
+        ],
+    );
+    s.client.seed_pending_yield(&s.admin, &yields);
+
+    // The seeded amount, not seeded amount + accumulator.
+    assert_eq!(s.client.get_pending_yield(&v1), 40);
+    assert_eq!(s.client.get_pending_yield(&v2), 0);
+
+    let before = s.token.balance(&v1);
+    assert_eq!(s.client.claim_rewards(&v1), 40);
+    assert_eq!(s.token.balance(&v1), before + 40);
+    assert_eq!(s.client.get_pending_yield(&v1), 0);
+}
+
+#[test]
+fn seeded_yield_keeps_accruing_interest_paid_after_seeding() {
+    let s = setup(3);
+    let v1 = s.members.get(1).unwrap();
+    let yields = Vec::from_array(
+        &s.env,
+        [SeedYieldEntry {
+            address: v1.clone(),
+            amount: 25,
+        }],
+    );
+    s.client.seed_pending_yield(&s.admin, &yields);
+    let per_member = accrue_real_interest(&s);
+    assert_eq!(s.client.get_pending_yield(&v1), 25 + per_member);
+}

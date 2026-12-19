@@ -735,5 +735,6 @@ pub enum Error {
     ExtensionWindowClosed = 103,
     InvalidExtension = 104,
     ExtensionNotFound = 105,
+    RepaymentExceedsPrincipal = 106,
 }
 

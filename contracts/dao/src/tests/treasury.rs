@@ -415,6 +415,55 @@ fn propose_treasury_withdrawal_rejects_self_destination() {
     assert_eq!(res_asset, Err(Ok(Error::InvalidProposal)));
 }
 
+// ==================== issue #741: empty / oversized reason rejected ====================
+#[test]
+fn propose_treasury_withdrawal_rejects_empty_reason() {
+    let s = setup(2);
+    let proposer = s.members.get(0).unwrap();
+    let dest = Address::generate(&s.env);
+    let empty = String::from_str(&s.env, "");
+
+    let res = s
+        .client
+        .try_propose_treasury_withdrawal(&proposer, &100, &dest, &empty, &false);
+    assert_eq!(res, Err(Ok(Error::InvalidProposal)));
+
+    let res_asset = s.client.try_propose_withdrawal_in_asset(
+        &proposer,
+        &100,
+        &s.token.address,
+        &dest,
+        &empty,
+        &false,
+    );
+    assert_eq!(res_asset, Err(Ok(Error::InvalidProposal)));
+}
+
+#[test]
+fn propose_treasury_withdrawal_rejects_oversized_reason() {
+    let s = setup(2);
+    let proposer = s.members.get(0).unwrap();
+    let dest = Address::generate(&s.env);
+    // 257 bytes — one over the 256-byte limit.
+    let long: std::string::String = "a".repeat(257);
+    let reason = String::from_str(&s.env, &long);
+
+    let res = s
+        .client
+        .try_propose_treasury_withdrawal(&proposer, &100, &dest, &reason, &false);
+    assert_eq!(res, Err(Ok(Error::InvalidProposal)));
+
+    let res_asset = s.client.try_propose_withdrawal_in_asset(
+        &proposer,
+        &100,
+        &s.token.address,
+        &dest,
+        &reason,
+        &false,
+    );
+    assert_eq!(res_asset, Err(Ok(Error::InvalidProposal)));
+}
+
 // ==================== issue #285: single-token withdrawal entrypoint ====================
 
 /// Propose → vote → vote (executes) through one entrypoint family, observing

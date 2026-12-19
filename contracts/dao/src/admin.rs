@@ -408,9 +408,10 @@ pub fn propose_admin_transfer(env: &Env, caller: Address, new_admin: Address) ->
     if util::is_admin(env, &new_admin) {
         return Err(Error::AlreadyAdmin);
     }
-    env.storage()
-        .instance()
-        .set(&soroban_sdk::symbol_short!("pend_adm"), &(caller, new_admin));
+    env.storage().instance().set(
+        &soroban_sdk::symbol_short!("pend_adm"),
+        &(caller, new_admin),
+    );
     extend_instance(env);
     Ok(())
 }

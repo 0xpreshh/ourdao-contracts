@@ -411,30 +411,42 @@ fn repay_loan_emits_event_with_caller_and_amount() {
     s.client.repay_loan_partial(&borrower, &pid, &half);
     let events_all = s.env.events().all();
     let events_vec = events_all.events();
-    
+
     // Find the LOAN_RPY event and verify it contains the repayment amount
-    let loan_rpy_event = events_vec.iter().find(|e| {
-        matches!(&e.body, soroban_sdk::xdr::ContractEventBody::V0(body) 
+    let loan_rpy_event = events_vec
+        .iter()
+        .find(|e| {
+            matches!(&e.body, soroban_sdk::xdr::ContractEventBody::V0(body)
             if matches!(body.topics.first(), Some(soroban_sdk::xdr::ScVal::Symbol(sym)) 
                 if sym.0.to_utf8_string_lossy() == "loan_rpy"))
-    }).expect("LOAN_RPY event not found");
-    
+        })
+        .expect("LOAN_RPY event not found");
+
     // Event data should be (loan_id, borrower, amount, remaining, asset)
     // We just verify the event was emitted with the right topic
-    assert!(matches!(&loan_rpy_event.body, soroban_sdk::xdr::ContractEventBody::V0(_)));
-    
+    assert!(matches!(
+        &loan_rpy_event.body,
+        soroban_sdk::xdr::ContractEventBody::V0(_)
+    ));
+
     // Full repayment - should also emit event with caller and amount
     s.client.repay_loan(&borrower, &pid);
-    
+
     let events_all = s.env.events().all();
     let events_vec = events_all.events();
-    let loan_rpy_event = events_vec.iter().find(|e| {
-        matches!(&e.body, soroban_sdk::xdr::ContractEventBody::V0(body) 
+    let loan_rpy_event = events_vec
+        .iter()
+        .find(|e| {
+            matches!(&e.body, soroban_sdk::xdr::ContractEventBody::V0(body)
             if matches!(body.topics.first(), Some(soroban_sdk::xdr::ScVal::Symbol(sym)) 
                 if sym.0.to_utf8_string_lossy() == "loan_rpy"))
-    }).expect("LOAN_RPY event not found after full repayment");
-    
-    assert!(matches!(&loan_rpy_event.body, soroban_sdk::xdr::ContractEventBody::V0(_)));
+        })
+        .expect("LOAN_RPY event not found after full repayment");
+
+    assert!(matches!(
+        &loan_rpy_event.body,
+        soroban_sdk::xdr::ContractEventBody::V0(_)
+    ));
 }
 
 #[test]

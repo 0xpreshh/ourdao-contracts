@@ -230,7 +230,10 @@ fn ttl_extended_for_treasury_proposal_on_write_and_read() {
     assert_eq!(treasury_proposal_ttl(&s, pid), PERSISTENT_BUMP);
 
     age_ledgers(&s);
-    assert_eq!(treasury_proposal_ttl(&s, pid), PERSISTENT_BUMP - AGE_LEDGERS);
+    assert_eq!(
+        treasury_proposal_ttl(&s, pid),
+        PERSISTENT_BUMP - AGE_LEDGERS
+    );
 
     // Reading the proposal must extend the TTL back to PERSISTENT_BUMP.
     assert!(s.client.get_treasury_proposal(&pid).is_some());
@@ -243,10 +246,13 @@ fn ttl_extended_for_treasury_proposal_on_vote() {
     let proposer = s.members.get(0).unwrap();
     let voter = s.members.get(1).unwrap();
     let pid = propose_public_withdrawal(&s, &proposer);
-    advance(&s.env, EDITING + 1);
+    advance(&s.env, 1);
 
     age_ledgers(&s);
-    assert_eq!(treasury_proposal_ttl(&s, pid), PERSISTENT_BUMP - AGE_LEDGERS);
+    assert_eq!(
+        treasury_proposal_ttl(&s, pid),
+        PERSISTENT_BUMP - AGE_LEDGERS
+    );
 
     // One of three votes does not reach the threshold, so the proposal stays
     // open and the vote itself is what refreshes the record.
@@ -261,7 +267,10 @@ fn ttl_extended_for_treasury_proposal_on_cancel() {
     let pid = propose_public_withdrawal(&s, &proposer);
 
     age_ledgers(&s);
-    assert_eq!(treasury_proposal_ttl(&s, pid), PERSISTENT_BUMP - AGE_LEDGERS);
+    assert_eq!(
+        treasury_proposal_ttl(&s, pid),
+        PERSISTENT_BUMP - AGE_LEDGERS
+    );
 
     s.client.cancel_treasury_proposal(&proposer, &pid);
     assert_eq!(treasury_proposal_ttl(&s, pid), PERSISTENT_BUMP);

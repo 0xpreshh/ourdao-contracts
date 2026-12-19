@@ -211,9 +211,17 @@ pub fn seed_docs(
         match entry.kind {
             crate::storage::ProposalKind::Loan => {
                 storage::set_next_proposal_id_at_least(env, entry.proposal_id + 1);
+                if storage::get_loan_proposal(env, entry.proposal_id).is_none()
+                    && storage::get_loan(env, entry.proposal_id).is_none()
+                {
+                    storage::record_migration_doc_id(env, entry.kind, entry.proposal_id);
+                }
             }
             crate::storage::ProposalKind::Treasury => {
                 storage::set_next_treasury_id_at_least(env, entry.proposal_id + 1);
+                if storage::get_treasury_proposal(env, entry.proposal_id).is_none() {
+                    storage::record_migration_doc_id(env, entry.kind, entry.proposal_id);
+                }
             }
             // `attach_document` never stores one, so a seed can't carry one.
             crate::storage::ProposalKind::LoanExtension => return Err(Error::InvalidProposal),
@@ -231,6 +239,21 @@ pub fn lock_seeding(env: &Env, caller: soroban_sdk::Address) -> Result<(), Error
     if storage::is_seeding_locked(env) {
         return Err(Error::SeedingAlreadyLocked);
     }
+
+    // A document advances its proposal-family id counter. Before closing the
+    // seeding window, ensure every such reservation belongs to a real record;
+    // otherwise the id would be skipped forever with only an orphaned doc.
+    for id in storage::get_migration_doc_ids(env, crate::storage::ProposalKind::Loan) {
+        if storage::get_loan_proposal(env, id).is_none() && storage::get_loan(env, id).is_none() {
+            return Err(Error::InvalidProposal);
+        }
+    }
+    for id in storage::get_migration_doc_ids(env, crate::storage::ProposalKind::Treasury) {
+        if storage::get_treasury_proposal(env, id).is_none() {
+            return Err(Error::InvalidProposal);
+        }
+    }
+
     storage::extend_instance(env);
     storage::lock_seeding(env);
     Ok(())

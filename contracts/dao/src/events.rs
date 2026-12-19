@@ -63,5 +63,6 @@ pub const TTL_BUMPED: Symbol = symbol_short!("TtlBumped");
 #[allow(deprecated)]
 pub fn publish_governance_event(env: &Env, topic: Symbol, proposal_id: u32, actor: Address) {
     let ledger_seq = env.ledger().sequence();
-    env.events().publish((topic,), (proposal_id, actor, ledger_seq));
+    env.events()
+        .publish((topic,), (proposal_id, actor, ledger_seq));
 }

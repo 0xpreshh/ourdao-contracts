@@ -823,7 +823,7 @@ fn public_treasury_proposal_still_expires_after_one_voting_period() {
     // One second past a single voting_period is enough: the private-proposal
     // fix must not stretch the public deadline to 2 * voting_period.
     set_time(&s, created_at + VOTING_PERIOD + 1);
-    s.client.expire_treasury_proposal(&pid);
+    assert_eq!(s.client.try_expire_treasury_proposal(&pid), Ok(Ok(())));
     assert_eq!(
         s.client.get_treasury_proposal(&pid).unwrap().status,
         ProposalStatus::Expired
@@ -846,8 +846,9 @@ fn list_treasury_proposals_pages_by_id() {
     }
 
     assert_eq!(s.client.list_treasury_proposals(&0, &10).len(), 2);
-    let second = s.client.list_treasury_proposals(&1, &1);
+    let second = s.client.list_treasury_proposals(&1, &3);
     assert_eq!(second.len(), 1);
     assert_eq!(second.get(0).unwrap().id, 1);
+    assert!(s.client.list_treasury_proposals(&2, &1).is_empty());
     assert!(s.client.list_treasury_proposals(&5, &1).is_empty());
 }

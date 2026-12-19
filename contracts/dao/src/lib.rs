@@ -835,6 +835,21 @@ impl OurDao {
         loans::calculate_loan_terms(&env, amount)
     }
 
+    /// Quotes the terms a loan of `amount` in `asset` would carry right now,
+    /// priced against the treasury held in `asset`: exactly the terms
+    /// `request_loan_in_asset` would record for the same call (#717). With
+    /// the base token it matches `calculate_loan_terms`. Returns
+    /// `TokenNotWhitelisted` for an asset that is not whitelisted. The same
+    /// `amount <= max_loan` caveat as `calculate_loan_terms` applies.
+    pub fn calculate_loan_terms_in_asset(
+        env: Env,
+        amount: i128,
+        asset: Address,
+    ) -> Result<LoanTerms, Error> {
+        util::require_initialized(&env)?;
+        loans::calculate_loan_terms_in_asset(&env, amount, &asset)
+    }
+
     /// Calculates `member`'s contribution-proportional share of the base
     /// treasury. Returns zero for no active record and `ArithmeticOverflow`
     /// if the proportional calculation cannot be represented.
@@ -905,6 +920,8 @@ impl OurDao {
 
     /// Seeds historical stake records. Admin-only before `lock_seeding`;
     /// returns `SeedingLocked` after migration closes and emits no event.
+    /// Returns `InvalidAmount`, writing nothing, if any entry's amount is
+    /// negative (#720).
     pub fn seed_stakes(
         env: Env,
         caller: Address,

@@ -82,6 +82,10 @@ pub fn seed_members(
     Ok(())
 }
 
+/// Seeds per-member stakes and keeps `TotalStaked` equal to their sum,
+/// subtracting a re-seeded member's previous stake first. Rejects the whole
+/// batch with `InvalidAmount` if any amount is negative, so a member's stake
+/// and the aggregate can never disagree (#720).
 pub fn seed_stakes(
     env: &Env,
     caller: soroban_sdk::Address,
@@ -91,10 +95,16 @@ pub fn seed_stakes(
     require_seeding_open(env)?;
     storage::extend_instance(env);
 
+    // A stake can never be negative on any other path, so a negative seed
+    // amount is a bad payload: reject the whole batch before writing (#720).
+    if stakes.iter().any(|entry| entry.amount < 0) {
+        return Err(Error::InvalidAmount);
+    }
+
     let mut total_staked = storage::get_total_staked(env);
     for entry in stakes.iter() {
         let prev = storage::get_stake(env, &entry.address);
-        total_staked = total_staked.saturating_sub(prev) + entry.amount.max(0);
+        total_staked = total_staked.saturating_sub(prev) + entry.amount;
         storage::set_stake(env, &entry.address, entry.amount);
     }
     storage::set_total_staked(env, total_staked);

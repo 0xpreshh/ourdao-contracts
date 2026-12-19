@@ -195,3 +195,74 @@ fn ttl_extended_for_outstanding_principal_on_write_and_read() {
     });
     assert_eq!(ttl_after_read, PERSISTENT_BUMP);
 }
+
+// ==================== TreasuryProposal (#737) ====================
+
+/// Far enough past PERSISTENT_THRESHOLD that any touch must extend the entry.
+const AGE_LEDGERS: u32 = DAY_IN_LEDGERS + 10;
+
+fn treasury_proposal_ttl(s: &Setup<'_>, pid: u32) -> u32 {
+    let key = DataKey::TreasuryProposal(pid);
+    s.env.as_contract(&s.client.address, || {
+        s.env.storage().persistent().get_ttl(&key)
+    })
+}
+
+fn age_ledgers(s: &Setup<'_>) {
+    s.env.ledger().with_mut(|li| {
+        li.sequence_number += AGE_LEDGERS;
+    });
+}
+
+fn propose_public_withdrawal(s: &Setup<'_>, proposer: &Address) -> u32 {
+    let dest = Address::generate(&s.env);
+    let reason = String::from_str(&s.env, "community grant");
+    s.client
+        .propose_treasury_withdrawal(proposer, &500, &dest, &reason, &false)
+}
+
+#[test]
+fn ttl_extended_for_treasury_proposal_on_write_and_read() {
+    let s = setup(3);
+    let proposer = s.members.get(0).unwrap();
+    let pid = propose_public_withdrawal(&s, &proposer);
+
+    assert_eq!(treasury_proposal_ttl(&s, pid), PERSISTENT_BUMP);
+
+    age_ledgers(&s);
+    assert_eq!(treasury_proposal_ttl(&s, pid), PERSISTENT_BUMP - AGE_LEDGERS);
+
+    // Reading the proposal must extend the TTL back to PERSISTENT_BUMP.
+    assert!(s.client.get_treasury_proposal(&pid).is_some());
+    assert_eq!(treasury_proposal_ttl(&s, pid), PERSISTENT_BUMP);
+}
+
+#[test]
+fn ttl_extended_for_treasury_proposal_on_vote() {
+    let s = setup(3);
+    let proposer = s.members.get(0).unwrap();
+    let voter = s.members.get(1).unwrap();
+    let pid = propose_public_withdrawal(&s, &proposer);
+    advance(&s.env, EDITING + 1);
+
+    age_ledgers(&s);
+    assert_eq!(treasury_proposal_ttl(&s, pid), PERSISTENT_BUMP - AGE_LEDGERS);
+
+    // One of three votes does not reach the threshold, so the proposal stays
+    // open and the vote itself is what refreshes the record.
+    s.client.vote_on_treasury_proposal(&voter, &pid, &true);
+    assert_eq!(treasury_proposal_ttl(&s, pid), PERSISTENT_BUMP);
+}
+
+#[test]
+fn ttl_extended_for_treasury_proposal_on_cancel() {
+    let s = setup(3);
+    let proposer = s.members.get(0).unwrap();
+    let pid = propose_public_withdrawal(&s, &proposer);
+
+    age_ledgers(&s);
+    assert_eq!(treasury_proposal_ttl(&s, pid), PERSISTENT_BUMP - AGE_LEDGERS);
+
+    s.client.cancel_treasury_proposal(&proposer, &pid);
+    assert_eq!(treasury_proposal_ttl(&s, pid), PERSISTENT_BUMP);
+}

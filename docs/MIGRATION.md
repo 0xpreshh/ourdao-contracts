@@ -28,6 +28,7 @@ Every category of state a migration must carry, and where it comes from. "View" 
 | Member addresses | View: `list_members(start, limit)`, paged; cross-check against `joined` events (and `exited` for status) | `list_members` skips members whose storage has expired, so the address set must also be checked against replaying `joined` events. `get_total_members`/`get_active_members` return only counts. Current status/fields come from the view below. |
 | Member record (status, join_ledger, contribution, share_balance, has_active_loan, last_loan_time) | View: `get_member(address)`, per address from the set above | |
 | Stakes | View: `get_stake(address)`, per address (from `staked`/`unstaked` events or the member-address set) | |
+| Stake timestamp (cooldown) | No view exists; read via event replay from `staked` events (most recent per address), cross-check with backend index if available | Required for `unstake` cooldown enforcement on seeded stakes (#609). No public view is available; use event log to find the most recent `staked` event per member to get `last_stake`. |
 | Pending yield | Views: `get_pending_yield(address)` for the base token and `get_pending_yield_in_asset(address, asset)` for each other asset — **must be read live** | **Reconstructible from exit events** — `exited` reports the base-token amount and `exit_a` reports each non-base yield payout. If a member's entry has expired (see [TTL risk](#ttl--state-archival-risk)) before this is read, their pending yield may still be unrecoverable — accept and document it as a loss for that member rather than guessing. |
 | Active loans + outstanding balance | View: `get_loan(loan_id)`, per id (ids from `loan_req`/`loan_appr` events) | `amount_repaid` and `status` on the struct give the exact outstanding balance, including for partially-repaid loans. |
 | In-flight loan/treasury proposals | View: `get_loan_proposal(id)` / `get_treasury_proposal(id)`, per id (ids from `loan_req`/`tre_prop` events) | See [mid-vote handling](#edge-cases-mid-migration-loans-and-proposals) — the recommendation is *not* to carry these over. |
@@ -81,13 +82,15 @@ Not implemented here — this is a specification for a follow-up issue, on the *
 
 ```
 fn seed_members(env: Env, caller: Address, members: Vec<Member>) -> Result<(), Error>
-fn seed_stakes(env: Env, caller: Address, stakes: Vec<(Address, i128)>) -> Result<(), Error>
-fn seed_pending_yield(env: Env, caller: Address, yields: Vec<(Address, i128)>) -> Result<(), Error>
+fn seed_stakes(env: Env, caller: Address, stakes: Vec<SeedStakeEntry>) -> Result<(), Error>
+fn seed_pending_yield(env: Env, caller: Address, yields: Vec<SeedYieldEntry>) -> Result<(), Error>
 fn seed_loans(env: Env, caller: Address, loans: Vec<Loan>) -> Result<(), Error>
-fn seed_names(env: Env, caller: Address, names: Vec<(String, Address)>) -> Result<(), Error>
-fn seed_docs(env: Env, caller: Address, docs: Vec<(ProposalKind, u32, Bytes)>) -> Result<(), Error>
+fn seed_names(env: Env, caller: Address, names: Vec<SeedNameEntry>) -> Result<(), Error>
+fn seed_docs(env: Env, caller: Address, docs: Vec<SeedDocEntry>) -> Result<(), Error>
 fn lock_seeding(env: Env, caller: Address) -> Result<(), Error>
 ```
+
+**Stake seeding, specifically (#609).** `SeedStakeEntry` includes both the stake `amount` and the `last_stake` timestamp. The timestamp must be read from the old deployment's `staked` events (specifically, the timestamp of the most recent `staked` event per member), not from any direct view which does not exist. This timestamp is written to the new contract's `StakeTime` storage to enforce the normal cooldown period on subsequent `unstake` calls, preventing migrated members from unstaking with zero cooldown.
 
 **Pending yield seeding, specifically.** The pull-based accumulator (`YieldAccumulator(asset)` + per-member/per-asset `MemberYieldSnapshot(member, asset)`, see `loans::distribute_interest`) makes "set this member's pending yield to X" not a direct field write. For legacy base-token yield, leave the base-token accumulator at its natural starting value (0), and set the member's base-token snapshot to `-X`. The base-token pending-yield view computes `(accumulator - snapshot).max(0)`, so `(0 - (-X)).max(0) == X`. `SeedYieldEntry` currently represents base-token yield; there is no historical non-base yield to migrate because the prior implementation did not accrue non-base interest.
 

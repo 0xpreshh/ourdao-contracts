@@ -96,6 +96,11 @@ pub fn seed_stakes(
         let prev = storage::get_stake(env, &entry.address);
         total_staked = total_staked.saturating_sub(prev) + entry.amount.max(0);
         storage::set_stake(env, &entry.address, entry.amount);
+        // Write the StakeTime entry to enforce cooldown period on unstaking (#609).
+        env.storage().persistent().set(
+            &crate::storage::DataKey::StakeTime(entry.address.clone()),
+            &entry.last_stake,
+        );
     }
     storage::set_total_staked(env, total_staked);
 

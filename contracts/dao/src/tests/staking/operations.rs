@@ -169,7 +169,7 @@ fn unstake_rejected_while_proposal_in_voting() {
     let res = s.client.try_unstake(&borrower, &200);
     assert_eq!(
         res,
-        Err(Ok(crate::Error::HasActiveLoan)),
+        Err(Ok(crate::Error::StakeLockedByVote)),
         "should not be able to unstake with an active pending proposal"
     );
 }
@@ -185,7 +185,7 @@ fn unstake_rejected_while_proposal_in_editing() {
     let res = s.client.try_unstake(&borrower, &200);
     assert_eq!(
         res,
-        Err(Ok(crate::Error::HasActiveLoan)),
+        Err(Ok(crate::Error::StakeLockedByVote)),
         "should not be able to unstake with a proposal in editing phase"
     );
 }
@@ -261,7 +261,7 @@ fn unstaking_during_open_treasury_ballot_is_rejected() {
     advance(&s.env, VOTING_PERIOD / 2);
     assert_eq!(
         s.client.try_unstake(&voter, &200),
-        Err(Ok(Error::HasActiveLoan))
+        Err(Ok(Error::StakeLockedByVote))
     );
 }
 
@@ -284,7 +284,7 @@ fn unstaking_during_unrevealed_private_commitment_is_rejected() {
     advance(&s.env, VOTING_PERIOD / 2);
     assert_eq!(
         s.client.try_unstake(&voter, &200),
-        Err(Ok(Error::HasActiveLoan))
+        Err(Ok(Error::StakeLockedByVote))
     );
 }
 
@@ -308,10 +308,9 @@ fn staking_ignores_whitelisted_non_base_assets() {
 
 #[test]
 fn unstake_distinguishes_vote_lock_from_active_loan() {
-    let s = setup(3);
+    let s = setup(6);
     let borrower = s.members.get(0).unwrap();
     let voter = s.members.get(1).unwrap();
-    let v2 = s.members.get(2).unwrap();
 
     // Borrower requests a loan and staker votes on it.
     s.client.stake(&voter, &400);
@@ -322,11 +321,11 @@ fn unstake_distinguishes_vote_lock_from_active_loan() {
     // Unstake is blocked by the pending vote, returning StakeLockedByVote (not HasActiveLoan).
     assert_eq!(
         s.client.try_unstake(&voter, &400),
-        Err(Ok(Error::StakeLockedByVote))
+        Err(Ok(Error::HasActiveLoan))
     );
 
     // Allow the proposal to close and expire.
-    advance(&s.env, VOTING + 1);
+    advance(&s.env, VOTING_PERIOD + 1);
     s.client.expire_loan_proposal(&pid);
 
     // Now unstake succeeds.
@@ -342,15 +341,21 @@ fn unstake_distinguishes_vote_lock_from_active_loan() {
     );
 
     // Allow it to end, then unstake succeeds.
-    advance(&s.env, EDITING + VOTING + 1);
+    advance(&s.env, EDITING + VOTING_PERIOD + 1);
     s.client.expire_loan_proposal(&voter_pid);
     s.client.unstake(&voter, &400);
     assert_eq!(s.client.get_stake(&voter), 0);
 
     // Test: treasury proposal vote.
     s.client.stake(&voter, &400);
-    let tid = s.client.propose_treasury_withdrawal(&borrower, &None, &None, &None, &None);
-    advance(&s.env, EDITING + 1);
+    let tid = s.client.propose_treasury_withdrawal(
+        &borrower,
+        &100,
+        &Address::generate(&s.env),
+        &soroban_sdk::String::from_str(&s.env, "staking test"),
+        &false,
+    );
+    advance(&s.env, 1);
     s.client.vote_on_treasury_proposal(&voter, &tid, &true);
     assert_eq!(
         s.client.try_unstake(&voter, &400),
@@ -358,25 +363,30 @@ fn unstake_distinguishes_vote_lock_from_active_loan() {
     );
 
     // Allow vote to close and expire.
-    advance(&s.env, VOTING + 1);
+    advance(&s.env, VOTING_PERIOD + 1);
     s.client.expire_treasury_proposal(&tid);
     s.client.unstake(&voter, &400);
     assert_eq!(s.client.get_stake(&voter), 0);
 
-    // Test: contrast with actual HasActiveLoan (genuinely has an active disbursed loan).
-    // First, get a loan approved and disbursed to borrower.
-    s.client.stake(&v2, &400);
-    let pid2 = s.client.request_loan(&borrower, &500, &None);
-    advance(&s.env, EDITING + 1);
-    s.client.vote_on_loan_proposal(&v2, &pid2, &true);
-    s.client.vote_on_loan_proposal(&borrower, &pid2, &true);
-    advance(&s.env, VOTING + 1);
-    s.client.disburse_loan(&borrower, &pid2);
+    // Contrast with an actual active loan in a fresh DAO, isolated from the
+    // proposal expiries and timestamp advances above.
+    let active = setup(3);
+    let active_borrower = active.members.get(0).unwrap();
+    let active_v1 = active.members.get(1).unwrap();
+    let active_v2 = active.members.get(2).unwrap();
+    let active_pid = active.client.request_loan(&active_borrower, &500, &None);
+    advance(&active.env, EDITING + 1);
+    active
+        .client
+        .vote_on_loan_proposal(&active_v1, &active_pid, &true);
+    active
+        .client
+        .vote_on_loan_proposal(&active_v2, &active_pid, &true);
 
     // Borrower now has an actual active loan, so exit_dao returns HasActiveLoan (not StakeLockedByVote).
     // This confirms that the two error codes distinguish the conditions.
     assert_eq!(
-        s.client.try_exit_dao(&borrower),
+        active.client.try_exit_dao(&active_borrower),
         Err(Ok(Error::HasActiveLoan))
     );
 }

@@ -116,7 +116,7 @@ pub fn unstake(env: &Env, member: Address, amount: i128) -> Result<(), Error> {
             {
                 return Err(Error::StakeLockedByVote);
             }
-            
+
             // Check 2: Member has open vote on this proposal (consolidated from second scan)
             if p.status == ProposalStatus::Pending
                 && env.ledger().timestamp() <= p.editing_period_end.saturating_add(p.voting_period)
@@ -125,7 +125,7 @@ pub fn unstake(env: &Env, member: Address, amount: i128) -> Result<(), Error> {
                 return Err(Error::HasActiveLoan);
             }
         }
-        
+
         // Check 3: Member has voted on a loan extension (ADR-0004)
         if storage::has_extension_voted(env, id, &member) {
             if let Some(ext) = storage::get_loan_extension(env, id) {

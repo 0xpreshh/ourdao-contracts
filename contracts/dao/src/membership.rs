@@ -95,7 +95,8 @@ pub fn exit_dao(env: &Env, member: Address) -> Result<(), Error> {
         return Err(Error::HasActiveLoan);
     }
 
-    let share = take_snapshotted_exit_share(env, &member).unwrap_or(calculate_exit_share(env, &member)?);
+    let share =
+        take_snapshotted_exit_share(env, &member).unwrap_or(calculate_exit_share(env, &member)?);
     let stake = storage::get_stake(env, &member);
     let base_asset = storage::get_token(env)?;
     let pending = compute_pending_yield(env, &member)?;
@@ -342,7 +343,7 @@ pub fn delegate_vote(env: &Env, delegator: Address, delegatee: Address) -> Resul
         storage::remove_delegator(env, &old_delegatee, &delegator);
     }
     storage::add_delegator(env, &delegatee, &delegator);
-    
+
     storage::set_delegation(env, &delegator, &delegatee);
     env.events()
         .publish((crate::events::DELEGATE,), (delegator, delegatee));

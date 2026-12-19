@@ -79,6 +79,9 @@ pub(crate) enum DataKey {
     MemberYieldSnapshot(Address),
     // staking, registry, and document modules
     Doc(ProposalKind, u32),
+    /// Proposal ids referenced by documents seeded during migration; checked
+    /// against actual proposal/loan records before seeding is locked.
+    MigrationDocIds(ProposalKind),
     Name(String),
     NameOf(Address),
     Commit(u32, Address),
@@ -573,6 +576,27 @@ pub fn set_doc(env: &Env, kind: ProposalKind, id: u32, hash: &soroban_sdk::Bytes
     extend_persistent(env, &key);
 }
 
+pub fn get_migration_doc_ids(env: &Env, kind: ProposalKind) -> Vec<u32> {
+    let key = DataKey::MigrationDocIds(kind);
+    match env.storage().persistent().get(&key) {
+        Some(ids) => {
+            extend_persistent(env, &key);
+            ids
+        }
+        None => Vec::new(env),
+    }
+}
+
+pub fn record_migration_doc_id(env: &Env, kind: ProposalKind, id: u32) {
+    let mut ids = get_migration_doc_ids(env, kind);
+    if !ids.contains(id) {
+        ids.push_back(id);
+        let key = DataKey::MigrationDocIds(kind);
+        env.storage().persistent().set(&key, &ids);
+        extend_persistent(env, &key);
+    }
+}
+
 pub fn get_name_owner(env: &Env, name: &String) -> Option<Address> {
     let key = DataKey::Name(name.clone());
     let v = env.storage().persistent().get(&key);
@@ -713,7 +737,7 @@ pub fn add_delegator(env: &Env, delegatee: &Address, delegator: &Address) {
 
 pub fn remove_delegator(env: &Env, delegatee: &Address, delegator: &Address) {
     let mut delegators = get_delegators(env, delegatee);
-    if let Some(pos) = delegators.iter().position(|d| d == delegator) {
+    if let Some(pos) = delegators.first_index_of(delegator) {
         delegators.remove(pos);
         set_delegators(env, delegatee, &delegators);
     }
@@ -1015,5 +1039,8 @@ pub fn extend_stake_ttl(env: &Env, member: &Address) {
 /// Read-only view exposing `(MAX_OPEN_PROPOSALS_PER_MEMBER, TIMELOCK_DURATION)`
 /// so clients do not have to hardcode protocol governance limits (#749).
 pub fn governance_limits() -> (u32, u64) {
-    (MAX_OPEN_PROPOSALS_PER_MEMBER, crate::admin::TIMELOCK_DURATION)
+    (
+        MAX_OPEN_PROPOSALS_PER_MEMBER,
+        crate::admin::TIMELOCK_DURATION,
+    )
 }

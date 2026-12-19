@@ -129,14 +129,12 @@ pub fn voting_weight(env: &Env, who: &Address) -> i128 {
         return 0; // delegated their vote away
     }
     let mut total = BASE_VOTE_WEIGHT + stake_boost(storage::get_stake(env, who));
-    for member in storage::get_members(env).iter() {
-        if let Some(delegatee) = storage::get_delegation(env, &member) {
-            if delegatee == *who {
-                if let Some(m) = storage::get_member(env, &member) {
-                    if m.status == MemberStatus::ActiveMember {
-                        total += BASE_VOTE_WEIGHT + stake_boost(storage::get_stake(env, &member));
-                    }
-                }
+    
+    // Use reverse-delegation index to avoid scanning all members (#460)
+    for delegator in storage::get_delegators(env, who).iter() {
+        if let Some(m) = storage::get_member(env, &delegator) {
+            if m.status == MemberStatus::ActiveMember {
+                total += BASE_VOTE_WEIGHT + stake_boost(storage::get_stake(env, &delegator));
             }
         }
     }

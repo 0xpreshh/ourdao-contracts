@@ -607,5 +607,6 @@ fn list_members_pages_in_join_order() {
     assert_eq!(rest.len(), 1);
     assert_eq!(rest.get(0).unwrap().address, s.members.get(2).unwrap());
 
+    assert!(s.client.list_members(&3, &1).is_empty());
     assert!(s.client.list_members(&5, &1).is_empty());
 }

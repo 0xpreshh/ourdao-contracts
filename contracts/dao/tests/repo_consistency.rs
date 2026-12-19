@@ -7,6 +7,7 @@
 
 use std::fs;
 use std::path::PathBuf;
+use std::process::Command;
 
 fn repo_file(path: &str) -> String {
     let full = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -225,4 +226,35 @@ fn migration_docs_describe_the_shipped_seed_entrypoints() {
             "MIGRATION.md is missing `{name}`"
         );
     }
+}
+
+#[test]
+fn make_bindings_invokes_the_documented_generator() {
+    let output = Command::new("make")
+        .args(["-n", "bindings"])
+        .current_dir(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .output()
+        .expect("make should be installed");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .any(|line| line.trim() == "./scripts/generate-bindings.sh"));
+    assert!(repo_file("CONTRIBUTING.md").contains("make bindings"));
+}
+
+#[test]
+fn abi_summary_is_generated_as_readable_rust() {
+    let generator = repo_file("scripts/generate-abi.sh");
+    assert!(generator.lines().any(|line| {
+        line.starts_with("stellar contract info interface ")
+            && line.contains("--output rust")
+            && line.ends_with(r#"> "$FRESH_SUMMARY""#)
+    }));
+    let summary = repo_file("contract/interface-summary.txt");
+    assert!(summary.contains("pub trait Contract"));
+    assert!(summary.contains("fn expire_treasury_proposal("));
 }

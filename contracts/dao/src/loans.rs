@@ -717,7 +717,7 @@ fn repay_loan_internal(
 
     env.events().publish(
         (crate::events::LOAN_RPY,),
-        (loan_id, borrower, remaining, asset),
+        (loan_id, borrower, amount, remaining, asset),
     );
     Ok(())
 }

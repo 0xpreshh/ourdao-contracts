@@ -246,8 +246,14 @@ pub fn execute_policy_update(env: &Env, caller: Address) -> Result<(), Error> {
     storage::set_policy(env, &update.policy);
     storage::remove_pending_policy_update(env);
     extend_instance(env);
-    env.events()
-        .publish((crate::events::POLICY,), (old_policy, update.policy));
+    env.events().publish(
+        (crate::events::POLICY,),
+        (old_policy.clone(), update.policy.clone()),
+    );
+    env.events().publish(
+        (crate::events::POL_APPLY,),
+        (caller, old_policy, update.policy),
+    );
     Ok(())
 }
 

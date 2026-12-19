@@ -89,6 +89,19 @@ fn ttl_extended_for_stake_on_write() {
 }
 
 #[test]
+fn ttl_extended_for_stake_time_on_write() {
+    let s = setup(1);
+    let member = s.members.get(0).unwrap();
+    s.client.stake(&member, &500);
+
+    let key = DataKey::StakeTime(member.clone());
+    let ttl = s.env.as_contract(&s.client.address, || {
+        s.env.storage().persistent().get_ttl(&key)
+    });
+    assert_eq!(ttl, PERSISTENT_BUMP);
+}
+
+#[test]
 fn ttl_extended_for_commit_on_write() {
     let s = setup(3);
     let proposer = s.members.get(0).unwrap();

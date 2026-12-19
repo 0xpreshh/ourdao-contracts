@@ -114,7 +114,7 @@ pub fn unstake(env: &Env, member: Address, amount: i128) -> Result<(), Error> {
                 && p.status == ProposalStatus::Pending
                 && env.ledger().timestamp() <= p.editing_period_end.saturating_add(p.voting_period)
             {
-                return Err(Error::HasActiveLoan);
+                return Err(Error::StakeLockedByVote);
             }
             
             // Check 2: Member has open vote on this proposal (consolidated from second scan)
@@ -155,7 +155,27 @@ pub fn unstake(env: &Env, member: Address, amount: i128) -> Result<(), Error> {
                 && (storage::has_treasury_voted(env, id, &member)
                     || storage::get_commit(env, id, &member).is_some())
             {
-                return Err(Error::HasActiveLoan);
+                return Err(Error::StakeLockedByVote);
+            }
+        }
+    }
+    for id in 0..proposal_count {
+        if let Some(p) = storage::get_loan_proposal(env, id) {
+            if p.status == ProposalStatus::Pending
+                && env.ledger().timestamp() <= p.editing_period_end.saturating_add(p.voting_period)
+                && storage::has_loan_voted(env, id, &member)
+            {
+                return Err(Error::StakeLockedByVote);
+            }
+        }
+        // Extensions share their loan's id, which is its proposal's id.
+        if storage::has_extension_voted(env, id, &member) {
+            if let Some(ext) = storage::get_loan_extension(env, id) {
+                if ext.status == ProposalStatus::Pending
+                    && env.ledger().timestamp() < ext.created_at.saturating_add(ext.voting_period)
+                {
+                    return Err(Error::StakeLockedByVote);
+                }
             }
         }
     }
@@ -207,7 +227,7 @@ pub fn slash_stake(
 /// (unrevealed private vote commitment) (#765).
 pub fn ensure_no_active_proposal_lock(env: &Env, member: &Address) -> Result<(), Error> {
     if weight_locked_by_commitment(env, member) {
-        return Err(Error::HasActiveLoan);
+        return Err(Error::StakeLockedByVote);
     }
     Ok(())
 }

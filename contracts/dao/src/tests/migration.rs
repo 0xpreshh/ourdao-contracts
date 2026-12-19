@@ -219,6 +219,7 @@ fn seed_stakes_yield_and_docs_restore_state_until_locked() {
         [SeedStakeEntry {
             address: member.clone(),
             amount: 300,
+            last_stake: s.env.ledger().timestamp(),
         }],
     );
     s.client.seed_stakes(&s.admin, &stakes);
@@ -266,4 +267,53 @@ fn seed_stakes_yield_and_docs_restore_state_until_locked() {
 
     s.client.lock_seeding(&s.admin);
     assert!(s.client.is_seeding_locked());
+}
+
+#[test]
+fn seed_stakes_includes_last_stake_timestamp_for_cooldown_enforcement() {
+    let s = setup(1);
+    let member = s.members.get(0).unwrap();
+    let policy = s.client.get_loan_policy();
+    let now = s.env.ledger().timestamp();
+    // Seed a stake with a last_stake timestamp in the past (older than cooldown).
+    let past_time = now.saturating_sub(policy.cooldown_period + 1);
+
+    let stakes = Vec::from_array(
+        &s.env,
+        [SeedStakeEntry {
+            address: member.clone(),
+            amount: 500,
+            last_stake: past_time,
+        }],
+    );
+    s.client.seed_stakes(&s.admin, &stakes);
+    assert_eq!(s.client.get_stake(&member), 500);
+
+    // Unstake should succeed immediately after seeding because the
+    // last_stake timestamp is old enough to satisfy the cooldown.
+    s.client.unstake(&member, &500);
+    assert_eq!(s.client.get_stake(&member), 0);
+
+    // Test: seed another stake with a recent timestamp.
+    let recent_stakes = Vec::from_array(
+        &s.env,
+        [SeedStakeEntry {
+            address: member.clone(),
+            amount: 300,
+            last_stake: now,
+        }],
+    );
+    s.client.seed_stakes(&s.admin, &recent_stakes);
+    assert_eq!(s.client.get_stake(&member), 300);
+
+    // Unstake should fail because the cooldown hasn't elapsed yet.
+    assert_eq!(
+        s.client.try_unstake(&member, &300),
+        Err(Ok(Error::CooldownActive))
+    );
+
+    // Advance time past cooldown and try again.
+    advance(&s.env, policy.cooldown_period + 1);
+    s.client.unstake(&member, &300);
+    assert_eq!(s.client.get_stake(&member), 0);
 }

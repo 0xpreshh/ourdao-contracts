@@ -1756,3 +1756,32 @@ fn vote_batch_rejects_more_than_the_per_call_maximum() {
         Err(Ok(Error::TooManyVotesInBatch))
     );
 }
+
+// Issue #814: the contract itself must not be accepted as a treasury
+// withdrawal recipient, where the payout would be trapped in the contract.
+#[test]
+fn treasury_withdrawal_rejects_contract_address_as_destination() {
+    let s = setup(3);
+    let proposer = s.members.get(0).unwrap();
+    let reason = String::from_str(&s.env, "payout");
+
+    assert_eq!(
+        s.client.try_propose_treasury_withdrawal(
+            &proposer,
+            &100,
+            &s.client.address,
+            &reason,
+            &false,
+        ),
+        Err(Ok(Error::InvalidProposal))
+    );
+
+    // An ordinary external destination is still accepted.
+    let dest = Address::generate(&s.env);
+    let pid = s
+        .client
+        .propose_treasury_withdrawal(&proposer, &100, &dest, &reason, &false);
+    let prop = s.client.get_treasury_proposal(&pid).unwrap();
+    assert_eq!(prop.destination, dest);
+    assert_eq!(prop.status, ProposalStatus::Pending);
+}
